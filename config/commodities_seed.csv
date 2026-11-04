@@ -1,0 +1,22 @@
+commodity_id,commodity_name,category,standard_unit,base_price
+1,Beras Kualitas Medium I,Beras,kg,13500
+2,Beras Kualitas Super I,Beras,kg,15500
+3,Cabai Merah Besar,Cabai Merah,kg,45000
+4,Cabai Rawit Merah,Cabai Rawit,kg,55000
+5,Bawang Merah Ukuran Sedang,Bawang Merah,kg,32000
+6,Bawang Putih Ukuran Sedang,Bawang Putih,kg,38000
+7,Telur Ayam Ras Segar,Telur Ayam,kg,29000
+8,Minyak Goreng Kemasan Bermerk 1,Minyak Goreng,kg,17500
+9,Beras Kualitas Bawah I,Beras,kg,11500
+10,Beras Kualitas Bawah II,Beras,kg,12000
+11,Beras Kualitas Medium II,Beras,kg,13000
+12,Beras Kualitas Super II,Beras,kg,15000
+13,Daging Ayam Ras Segar,Daging Ayam,kg,38000
+14,Daging Sapi Kualitas 1,Daging Sapi,kg,135000
+15,Daging Sapi Kualitas 2,Daging Sapi,kg,125000
+16,Cabai Merah Keriting,Cabai Merah,kg,42000
+17,Cabai Rawit Hijau,Cabai Rawit,kg,40000
+18,Minyak Goreng Curah,Minyak Goreng,kg,16000
+19,Minyak Goreng Kemasan Bermerk 2,Minyak Goreng,kg,19000
+20,Gula Pasir Kualitas Premium,Gula Pasir,kg,18000
+21,Gula Pasir Lokal,Gula Pasir,kg,17000

@@ -1,0 +1,10 @@
+province_bps_code,province_name,iso_code,regency_bps_code,regency_name,latitude,longitude,is_production_hub,adm4,price_multiplier
+12,Sumatera Utara,ID-SU,1271,Kota Medan,3.5952,98.6722,false,12.71.01.1001,1.05
+12,Sumatera Utara,ID-SU,1213,Kab. Deli Serdang,3.5499,98.6833,true,12.07.01.2001,1.00
+32,Jawa Barat,ID-JB,3273,Kota Bandung,-6.9175,107.6191,false,32.73.01.1001,1.08
+33,Jawa Tengah,ID-JT,3374,Kota Semarang,-6.9932,110.4203,false,33.74.01.1001,1.03
+35,Jawa Timur,ID-JI,3578,Kota Surabaya,-7.2575,112.7521,false,35.78.01.1001,1.06
+35,Jawa Timur,ID-JI,3509,Kab. Jember,-8.1689,113.7020,true,35.09.01.2001,0.95
+51,Bali,ID-BA,5171,Kota Denpasar,-8.6705,115.2126,false,51.71.01.1001,1.04
+73,Sulawesi Selatan,ID-SN,7371,Kota Makassar,-5.1477,119.4327,false,73.71.01.1001,1.05
+64,Kalimantan Timur,ID-KI,6471,Kota Samarinda,-0.5022,117.1536,false,64.72.01.1001,1.02
