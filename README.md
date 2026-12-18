@@ -94,7 +94,7 @@ Open:
 - `http://localhost:8000` for the landing page
 - `http://localhost:8000/app` for the console
 
-Stop any old Streamlit server first. DuckDB cannot be written while another process holds the warehouse open.
+DuckDB cannot be written while another process holds the warehouse open. Only one process may write to the warehouse at a time.
 
 ### 3. Fill the warehouse
 
@@ -104,13 +104,15 @@ The API schedules a refresh after 06:30 WIB while it is running. To refresh manu
 .\.venv\Scripts\python.exe -m src.pipeline
 ```
 
-For offline fixtures, use a separate database so live rows are not replaced:
+The running API picks up warehouse changes from a manual pipeline run on its next poll. For offline fixtures, use a separate database so live rows are not replaced:
 
 ```powershell
 $env:NUSAPULSE_DB = "$PWD\data\demo.duckdb"
 .\.venv\Scripts\python.exe -m src.pipeline --seed --no-ai
 Remove-Item Env:NUSAPULSE_DB
 ```
+
+A seed run refuses to write into a warehouse that already contains live rows.
 
 ## Development
 
@@ -147,7 +149,7 @@ NUSAPULSE_DB=
 | `TELEGRAM_CHAT_ID` | No | Target chat for Telegram alerts. |
 | `NUSAPULSE_DB` | No | Overrides the DuckDB file path. |
 
-Never commit `.env` or `.streamlit/secrets.toml`. Both are ignored.
+Never commit `.env`. It is ignored.
 
 ## Data sources
 
@@ -197,7 +199,6 @@ Daily dashboard refresh does not consume LLM credits. Run the pipeline without `
 - Files, network, and extensions are disabled. One `SELECT` is allowed.
 - Execution is bounded to 15 seconds, results to 200 rows, and memory to 256 MB.
 - The API key is never returned to the browser.
-- The legacy Streamlit console no longer runs model SQL.
 
 ## Testing
 
@@ -237,7 +238,6 @@ Live Gemini generation is an integration check, not simulated as fact.
 │   ├── main.jsx               Console UI
 │   ├── analytics.js           Pure date, filter, and correlation helpers
 │   └── styles.css             Console styles
-├── dashboard/                 Legacy Streamlit UI
 ├── config/                    Reference CSV files and settings
 ├── tests/                     Python and Playwright tests
 ├── docs/                      Verification notes and screenshots

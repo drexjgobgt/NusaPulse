@@ -63,7 +63,7 @@ def _fetch_one(province: str, commodity: str, days: int, commodity_id: int, targ
         )
         response.raise_for_status()
         return parse(response.json(), {commodity: commodity_id}, targets)
-    except (requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as exc:
         log.warning("PIHPS %s/%s failed: %s", province, commodity, exc)
         return []
 

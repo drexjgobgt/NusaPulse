@@ -246,8 +246,8 @@ function Trends({ rows, data, weatherMode, filters, setFilters }) {
   const setRegion = value => setFilters({ ...filters, region: value });
   const setCommodity = value => setFilters({ ...filters, commodity: value });
   const setDays = value => setFilters({ ...filters, days: value });
-  const reset = () => setFilters({ region: regions[0]?.[0] || '', commodity: commodities[0]?.[0] || '', days: 90 });
-  const filtered = region !== filters.region || commodity !== filters.commodity;
+  const reset = () => setFilters({ region: regions[0]?.[0] || '', commodity: commodities[0]?.[0] || '', days });
+  const filtered = (filters.region && region !== filters.region) || (filters.commodity && commodity !== filters.commodity);
   const series = selectRows(rows, { region, commodity, days }).map(r => ({ ...r, label: shortDate(r.observation_date) }));
   const latest = series.at(-1);
   const started = series[0];
@@ -315,6 +315,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [dismissedError, setDismissedError] = useState('');
   const [refreshStartedAt, setRefreshStartedAt] = useState(null);
   const [view, setView] = useState(location.hash.slice(1) || 'overview');
   const [menu, setMenu] = useState(false);
@@ -405,6 +406,9 @@ function App() {
       : `Pembaruan selesai. Data terbaru s.d. ${data.coverage?.latest_date ? longDate(data.coverage.latest_date) : 'sekarang'}.`);
     setRefreshStartedAt(null);
   }, [data.refresh.running, data.refresh.last_error, data.coverage, refreshStartedAt]);
+  useEffect(() => {
+    if (!data.refresh.last_error) setDismissedError('');
+  }, [data.refresh.last_error]);
   const latest = data.prices.at(-1)?.observation_date;
   const selectedView = NAV.find(item => item[0] === view) || NAV[0];
   const liveRows = useMemo(() => data.prices.filter(r => r.price_source !== 'SEED'), [data.prices]);
@@ -430,10 +434,11 @@ function App() {
       setLoading(false);
     }
   }
+  const refreshError = data.refresh.last_error && data.refresh.last_error !== dismissedError ? data.refresh.last_error : '';
   return <div className="app-shell"><a className="skip-link" href="#content">Lewati navigasi</a>{menu && <button className="menu-backdrop" aria-label="Tutup navigasi" onClick={() => setMenu(false)}/>}<aside className={`sidebar ${menu ? 'open' : ''}`} aria-label="Navigasi utama"><div className="brand"><a className="brand-link" href="/" aria-label="NusaPulse, kembali ke beranda"><BrandMark size={30}/><span className="brand-name">NusaPulse<span className="brand-dot">.</span></span></a><small>MONITOR PANGAN INDONESIA</small><button className="icon-button close-menu" aria-label="Tutup navigasi" onClick={() => { setMenu(false); document.getElementById('menu-toggle')?.focus(); }}><Icon name="close"/></button></div><nav>{NAV.map(([id, label, icon]) => <a href={`#${id}`} key={id} className={selectedView[0] === id ? 'selected' : ''} aria-current={selectedView[0] === id ? 'page' : undefined} onClick={() => { setView(id); setMenu(false); }}><Icon name={icon}/><span>{label}</span></a>)}</nav><div className="sidebar-bottom"><div className="briefing"><span className="briefing-label">CATATAN DATA</span><p>Harga bercerita.<br/>Periksa konteksnya.</p><small>Korelasi cuaca tidak selalu menjelaskan perubahan harga.</small><svg width="150" height="44" viewBox="0 0 150 44" aria-hidden="true"><path d="m0 31 22-2 12 4 15-17 13 5 17-16 13 14 18-5 12 7 28-6" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg></div><div className="sidebar-foot"><span>Warehouse lokal</span><span className={`connection-dot ${online ? '' : 'offline'}`}/> <span>{online ? (data.prices.length ? 'Terhubung' : 'Menunggu data') : 'Koneksi terputus'}</span></div></div></aside>
   <div className="workspace"><header className="topbar"><div className="topbar-left"><button id="menu-toggle" className="icon-button menu-toggle" aria-label="Buka navigasi" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu"/></button><span>Data publik / <b>{selectedView[1]}</b></span></div><div className="topbar-right"><span className="last-updated">{latest ? `Data s.d. ${shortDate(latest)}` : 'Belum ada observasi'}</span><span className="divider"/><span className="workspace-label"><span className="workspace-avatar"><BrandMark size={22}/></span><span>NusaPulse<small>Ruang analisis</small></span></span></div></header>
   <main id="content"><div className="page-heading"><div><p className="eyebrow">PANGAN, DALAM KONTEKS</p><h1>{selectedView[1]}</h1><p>{({ overview: 'Pantau pergerakan harga. Temukan perubahan yang perlu diperiksa.', prices: 'Harga riil per komoditas, wilayah, dan tanggal pengamatan.', weather: 'Bandingkan estimasi cuaca dan cari hubungan dengan harga.', insights: 'Hipotesis penyebab anomali, lengkap dengan batasannya.', sources: 'Asal, cakupan, dan keterbatasan setiap sumber.', ask: 'Tanyakan data dalam bahasa sehari-hari. Periksa query-nya.' })[selectedView[0]]}</p></div><button className="secondary refresh-button" disabled={data.refresh.running} onClick={refresh}><Icon name="refresh"/>{data.refresh.running ? 'Memperbarui…' : 'Perbarui data'}</button></div>
-  {(notice || data.refresh.last_error) && <div className="notice" role="status"><p>{data.refresh.last_error || notice}</p><button className="icon-button" aria-label="Tutup pemberitahuan" onClick={() => { setNotice(''); setData(d => ({ ...d, refresh: { ...d.refresh, last_error: null } })); }}><Icon name="close" size={16}/></button></div>}
+  {(notice || refreshError) && <div className="notice" role="status"><p>{refreshError || notice}</p><button className="icon-button" aria-label="Tutup pemberitahuan" onClick={() => { setNotice(''); if (refreshError) setDismissedError(refreshError); }}><Icon name="close" size={16}/></button></div>}
   {data.prices.some(r => r.price_source === 'SEED') && <div className="notice"><p>Data demonstrasi ditemukan dan dikeluarkan dari visualisasi live. Jalankan pembaruan untuk mengambil data riil.</p></div>}
   {error && <div className="error" role="alert"><span>{error}</span><button className="small-button" onClick={retry}>Coba lagi</button></div>}
   {loading ? <div className="loading" role="status"><span className="spinner"/>Membaca snapshot warehouse…</div> : selectedView[0] === 'sources' ? <Sources data={data}/> : selectedView[0] === 'ask' ? <Ask available={data.ai_available}/> : !liveRows.length ? <Empty title="Belum ada data live">Klik Perbarui data. Data sintetis tidak ditampilkan sebagai fakta.</Empty> : selectedView[0] === 'overview' ? <Overview rows={liveRows} data={data} query={query} setQuery={setQuery} days={days} setDays={setDays}/> : selectedView[0] === 'prices' ? <Prices rows={liveRows} data={data} filters={filters} setFilters={setFilters}/> : selectedView[0] === 'weather' ? <Trends rows={liveRows} data={data} weatherMode filters={filters} setFilters={setFilters}/> : <Insights events={data.events} onOpenPair={row => { setFilters(f => ({ ...f, region: row.regency_bps_code, commodity: String(row.commodity_id) })); location.hash = 'prices'; }}/>}

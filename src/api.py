@@ -5,10 +5,11 @@ import json
 import logging
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -24,6 +25,8 @@ warehouse_lock = db.warehouse_lock
 refresh_lock = threading.Lock()
 stop_event = threading.Event()
 snapshot = None
+snapshot_db_stamp = None
+snapshot_lock = threading.Lock()
 refresh_status = {"running": False, "last_success": None, "last_error": None}
 last_attempt = None
 
@@ -99,8 +102,45 @@ def load_snapshot():
                 "generated_at": datetime.now(WIB).isoformat()}
 
 
+def _db_stamp():
+    try:
+        stat = settings.DB_PATH.stat()
+        return (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return None
+
+
+def _reload_snapshot():
+    global snapshot, snapshot_db_stamp
+    stamp = _db_stamp()
+    loaded = load_snapshot()
+    snapshot = loaded
+    snapshot_db_stamp = stamp
+
+
+def reload_snapshot():
+    with snapshot_lock:
+        _reload_snapshot()
+
+
+def ensure_fresh_snapshot():
+    """Pick up CLI/manual warehouse writes without waiting for a refresh click."""
+    if snapshot is not None and _db_stamp() == snapshot_db_stamp:
+        return
+    if not snapshot_lock.acquire(blocking=False):
+        return
+    try:
+        if snapshot is not None and _db_stamp() == snapshot_db_stamp:
+            return
+        _reload_snapshot()
+    except Exception:
+        log.exception("Warehouse snapshot unavailable")
+    finally:
+        snapshot_lock.release()
+
+
 def refresh():
-    global snapshot, last_attempt
+    global last_attempt
     if not refresh_lock.acquire(blocking=False):
         return
     refresh_status.update(running=True, last_error=None)
@@ -109,7 +149,7 @@ def refresh():
     try:
         # pipeline.run owns the warehouse lock only while it reads/writes DuckDB.
         summary = pipeline.run(use_seed=False, use_ai=False)
-        snapshot = load_snapshot()
+        reload_snapshot()
         refresh_status["food_status"] = summary.get("food_status")
         refresh_status["food_latest"] = summary.get("food_latest")
         if summary.get("food_status") in ("gagal", "kedaluwarsa"):
@@ -155,7 +195,7 @@ def daily_loop():
 
 @asynccontextmanager
 async def lifespan(app):
-    global snapshot
+    global snapshot, snapshot_db_stamp
     stop_event.clear()
     if STATUS_FILE.exists():
         try:
@@ -164,10 +204,11 @@ async def lifespan(app):
         except (ValueError, OSError):
             log.warning("Refresh status unreadable; scheduling a new refresh")
     try:
-        snapshot = load_snapshot()
+        reload_snapshot()
     except Exception:
         log.exception("Warehouse snapshot unavailable")
         snapshot = {"prices": [], "events": [], "weather": [], "sources": [], "quarantine": 0}
+        snapshot_db_stamp = None
     thread = threading.Thread(target=daily_loop, daemon=True)
     thread.start()
     yield
@@ -181,11 +222,15 @@ app = FastAPI(title="NusaPulse", lifespan=lifespan)
 async def local_writes(request: Request, call_next):
     if request.method == "POST":
         origin = request.headers.get("origin")
-        allowed = {"http://localhost:5173", "http://127.0.0.1:5173",
-                   "http://localhost:8000", "http://127.0.0.1:8000"}
-        if origin and origin not in allowed:
-            from fastapi.responses import JSONResponse
-            return JSONResponse({"detail": "Origin tidak diizinkan."}, status_code=403)
+        if origin:
+            allowed = {"http://localhost:5173", "http://127.0.0.1:5173",
+                       "http://localhost:8000", "http://127.0.0.1:8000"}
+            parsed = urlsplit(origin)
+            loopback = parsed.scheme in ("http", "https") and parsed.hostname in (
+                "localhost", "127.0.0.1", "::1"
+            )
+            if origin not in allowed and parsed.netloc != request.headers.get("host", "") and not loopback:
+                return JSONResponse({"detail": "Origin tidak diizinkan."}, status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -193,6 +238,7 @@ async def local_writes(request: Request, call_next):
 
 @app.get("/api/dashboard")
 def dashboard():
+    ensure_fresh_snapshot()
     return {**(snapshot or {}), "refresh": dict(refresh_status),
             "ai_available": bool(settings.GEMINI_API_KEY)}
 
@@ -200,6 +246,7 @@ def dashboard():
 @app.get("/api/version")
 def version():
     """Cheap poll target: the browser downloads the ~6 MB snapshot only when this changes."""
+    ensure_fresh_snapshot()
     current = snapshot or {}
     return {"generated_at": current.get("generated_at"),
             "refresh": dict(refresh_status),
@@ -209,8 +256,11 @@ def version():
 @app.get("/api/summary")
 def summary():
     """Small public payload for the landing page: counts, latest date, and the top anomalies."""
+    ensure_fresh_snapshot()
     current = snapshot or {}
-    prices = current.get("prices") or []
+    prices = [
+        row for row in (current.get("prices") or []) if row.get("price_source") != "SEED"
+    ]
     events = current.get("events") or []
     coverage = current.get("coverage") or {}
     regions = {row["regency_name"] for row in prices}
@@ -244,7 +294,7 @@ def summary():
             ({"summary": e["summary_explanation_id"], "provider": e["ai_provider"]}
              for e in events if e.get("ai_provider") == "gemini"),
             None,
-        ),
+        ) if prices else None,
     }
 
 
@@ -320,7 +370,7 @@ if (settings.ROOT / "assets").exists():
 
 @app.get("/{path:path}")
 def frontend(path: str):
-    if path.startswith("api/"):
+    if path == "api" or path.startswith("api/"):
         raise HTTPException(404)
     # Two entry points: the landing page at /, the console at /app.
     page = DIST / ("console.html" if path in ("app", "app/", "console.html") else "index.html")

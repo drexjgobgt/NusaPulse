@@ -45,19 +45,24 @@ def fetch(regions: pd.DataFrame, past_days: int = 90) -> pd.DataFrame:
             log.warning("Open-Meteo %s failed: %s", region.regency_name, exc)
             continue
 
-        frame = pd.DataFrame(daily).dropna(subset=["precipitation_sum", "temperature_2m_mean"])
-        for point in frame.itertuples():
-            rows.append(
-                {
-                    "regency_bps_code": region.regency_bps_code,
-                    "observation_date": point.time,
-                    "rainfall_mm": round(float(point.precipitation_sum), 2),
-                    "temp_avg_c": round(float(point.temperature_2m_mean), 2),
-                    "humidity_pct": None
-                    if pd.isna(point.relative_humidity_2m_mean)
-                    else round(float(point.relative_humidity_2m_mean), 2),
-                    "weather_condition_code": "MODEL_ESTIMATE",
-                    "source_system": "OPEN_METEO",
-                }
+        try:
+            frame = pd.DataFrame(daily).dropna(
+                subset=["precipitation_sum", "temperature_2m_mean"]
             )
+            for point in frame.itertuples():
+                rows.append(
+                    {
+                        "regency_bps_code": region.regency_bps_code,
+                        "observation_date": point.time,
+                        "rainfall_mm": round(float(point.precipitation_sum), 2),
+                        "temp_avg_c": round(float(point.temperature_2m_mean), 2),
+                        "humidity_pct": None
+                        if pd.isna(point.relative_humidity_2m_mean)
+                        else round(float(point.relative_humidity_2m_mean), 2),
+                        "weather_condition_code": "MODEL_ESTIMATE",
+                        "source_system": "OPEN_METEO",
+                    }
+                )
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            log.warning("Open-Meteo %s parse failed: %s", region.regency_name, exc)
     return pd.DataFrame(rows)

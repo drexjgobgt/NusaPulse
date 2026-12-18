@@ -2,8 +2,7 @@
 
 ## Scope
 
-New React console and local Python API. Existing Streamlit files are retained,
-but its server is stopped to release the DuckDB lock. No warehouse is deleted.
+New React console and local Python API. The legacy Streamlit console has been removed.
 
 ## Antislop Delivery Gate
 

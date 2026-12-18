@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _load_dotenv() -> None:
-    """Minimal .env loader so the CLI pipeline sees the same keys as Streamlit."""
+    """Minimal .env loader so the CLI pipeline sees the same keys as the API."""
     env_file = ROOT / ".env"
     if not env_file.exists():
         return

@@ -165,6 +165,36 @@ test('latest prices show one row per pair, with sorting and trend jump', async (
   expect(new URL(page.url()).searchParams.get('komoditas')).toBeTruthy();
 });
 
+test('fresh price view hides reset and invalid filters preserve range on reset', async ({ page }) => {
+  await page.goto('/app#prices');
+  await page.locator('.filters select').first().waitFor();
+  await expect(page.getByRole('button', { name: 'Pakai pilihan pertama' })).toHaveCount(0);
+
+  await page.goto('/app?wilayah=TIDAK-ADA&rentang=30#prices');
+  await page.locator('.filters select').first().waitFor();
+  const reset = page.getByRole('button', { name: 'Pakai pilihan pertama' });
+  await expect(reset).toBeVisible();
+  await reset.click();
+  expect(await page.locator('.filters select').nth(2).inputValue()).toBe('30');
+  expect(new URL(page.url()).searchParams.get('rentang')).toBe('30');
+});
+
+test('dismissed refresh error does not return on the next poll', async ({ page }) => {
+  await page.route('**/api/version', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.refresh = { ...json.refresh, last_error: 'Sumber harga gagal diuji.', running: false };
+    await route.fulfill({ json });
+  });
+  await page.goto('/app#prices');
+  const banner = page.locator('.notice[role="status"]');
+  await expect(banner).toContainText('Sumber harga gagal diuji.');
+  await page.getByRole('button', { name: 'Tutup pemberitahuan' }).click();
+  await expect(banner).toHaveCount(0);
+  await page.waitForTimeout(16000);
+  await expect(banner).toHaveCount(0);
+});
+
 test('downloads, refresh, loading and error feedback', async ({ page }) => {
   await page.goto('/app#prices');
   await page.locator('.filters').waitFor();

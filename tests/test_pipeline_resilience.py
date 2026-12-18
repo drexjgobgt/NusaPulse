@@ -37,6 +37,45 @@ def test_empty_source_is_recorded_as_empty_attempt(warehouse):
                      "valid": 0, "latest": None, "status": "empty"}]
 
 
+def test_all_rejected_source_is_marked_failed(warehouse):
+    fetched = pd.DataFrame([{"source_system": "PIHPS", "observation_date": "2026-01-01"}])
+    with db.connect() as con:
+        db.init_schema(con)
+        runs = pipeline._record_runs(con, "harga", fetched, pd.DataFrame(), ["PIHPS"])
+    assert runs[0]["status"] == "gagal"
+
+
+def test_seed_run_does_not_record_seed_ingest_runs(warehouse):
+    summary = pipeline.run(use_seed=True, use_ai=False)
+    assert summary["runs"] == []
+    with db.connect(read_only=True) as con:
+        assert con.execute(
+            "SELECT count(*) FROM silver.ingest_run WHERE source_system = 'SEED'"
+        ).fetchone()[0] == 0
+
+
+def test_seed_run_refuses_to_overwrite_live_rows(warehouse):
+    today = pd.Timestamp.today().normalize().date()
+    live = pd.DataFrame([{
+        "location_raw": "Kota Medan", "commodity_id": 1, "observation_date": today,
+        "price_idr": 12000, "source_unit": "kg", "source_system": "PIHPS",
+    }])
+    with patch.object(pipeline.pihps, "fetch", return_value=live), \
+         patch.object(pipeline.openmeteo, "fetch", return_value=pd.DataFrame()), \
+         patch.object(pipeline.nasa_power, "fetch", return_value=pd.DataFrame()), \
+         patch.object(pipeline.bmkg, "fetch", return_value=pd.DataFrame()):
+        pipeline.run(use_seed=False, use_ai=False)
+    with pytest.raises(RuntimeError):
+        pipeline.run(use_seed=True, use_ai=False)
+    with db.connect(read_only=True) as con:
+        assert con.execute(
+            "SELECT count(*) FROM silver.silver_food_prices WHERE source_system = 'PIHPS'"
+        ).fetchone()[0] == 1
+        assert con.execute(
+            "SELECT count(*) FROM silver.silver_food_prices WHERE source_system = 'SEED'"
+        ).fetchone()[0] == 0
+
+
 def test_forecast_never_enters_historical_weather(warehouse):
     today = pd.Timestamp.today().normalize().date()
     price = pd.DataFrame([{

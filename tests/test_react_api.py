@@ -48,11 +48,21 @@ def test_json_has_null_not_nan():
     assert records(pd.DataFrame({"x": [float("nan")]})) == [{"x": None}]
 
 
-def test_api_validation_and_cross_origin_writes():
+def test_api_validation_and_cross_origin_writes(monkeypatch):
+    monkeypatch.setattr(api.settings, "GEMINI_API_KEY", "")
     client = TestClient(api.app)
     assert client.post("/api/ask", json={"question": ""}).status_code == 422
     assert client.post("/api/refresh", headers={"Origin": "https://untrusted.example"}).status_code == 403
     assert client.get("/api/not-a-route").status_code == 404
+    assert client.get("/api").status_code == 404
+    # Same-host origin on a non-default port and loopback dev origins are allowed.
+    same_host = TestClient(api.app, base_url="http://localhost:8080")
+    assert same_host.post(
+        "/api/ask", json={"question": "tes"}, headers={"Origin": "http://localhost:8080"}
+    ).status_code == 503
+    assert client.post(
+        "/api/ask", json={"question": "tes"}, headers={"Origin": "http://localhost:5174"}
+    ).status_code == 503
 
 
 def test_refresh_marks_failed_price_source_even_when_weather_succeeded(monkeypatch, tmp_path):
@@ -74,12 +84,16 @@ def test_refresh_marks_failed_price_source_even_when_weather_succeeded(monkeypat
 
 def test_snapshot_has_no_credentials(monkeypatch):
     monkeypatch.setattr(api, "snapshot", {"prices": [], "events": []})
+    monkeypatch.setattr(api, "_db_stamp", lambda: None)
+    monkeypatch.setattr(api, "snapshot_db_stamp", None)
     response = TestClient(api.app).get("/api/dashboard")
     assert response.status_code == 200
     assert "GEMINI_API_KEY" not in response.text
 
 
 def test_landing_summary_is_small_and_counts_real_rows(monkeypatch):
+    monkeypatch.setattr(api, "_db_stamp", lambda: None)
+    monkeypatch.setattr(api, "snapshot_db_stamp", None)
     monkeypatch.setattr(api, "snapshot", {
         "prices": [
             {"regency_name": "Kota Medan", "commodity_name": "Beras", "is_anomaly": True,
@@ -99,3 +113,50 @@ def test_landing_summary_is_small_and_counts_real_rows(monkeypatch):
     assert body["ai_event"]["provider"] == "gemini"
     # The landing page must never receive the full 6 MB price history.
     assert "prices" not in body
+
+
+def test_summary_excludes_seed_rows(monkeypatch):
+    monkeypatch.setattr(api, "_db_stamp", lambda: None)
+    monkeypatch.setattr(api, "snapshot_db_stamp", None)
+    monkeypatch.setattr(api, "snapshot", {
+        "prices": [{
+            "regency_name": "Kota Medan", "commodity_name": "Beras", "is_anomaly": True,
+            "observation_date": "2026-01-02", "price_idr": 13000, "standard_unit": "kg",
+            "wow_pct": 20.0, "price_source": "SEED",
+        }],
+        "events": [{"summary_explanation_id": "x", "ai_provider": "gemini"}],
+        "coverage": {"latest_date": "2026-01-02"}, "food_status": "kedaluwarsa",
+    })
+    body = TestClient(api.app).get("/api/summary").json()
+    assert body["observations"] == 0
+    assert body["anomalies"] == 0
+    assert body["top"] == []
+    assert body["ai_event"] is None
+
+
+def test_version_reloads_snapshot_when_db_is_filled_externally(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from src import pipeline
+
+    monkeypatch.setattr(api.settings, "DB_PATH", tmp_path / "fresh.duckdb")
+    monkeypatch.setattr(api, "snapshot", {"generated_at": "awal", "prices": []})
+    monkeypatch.setattr(api, "snapshot_db_stamp", None)
+    monkeypatch.setattr(api.settings, "BRONZE_DIR", tmp_path / "bronze")
+    monkeypatch.setattr(pipeline.notifier, "send", lambda *_: None)
+    monkeypatch.setattr(pipeline.pihps, "fetch", lambda regions: pd.DataFrame([{
+        "location_raw": "Kota Medan", "commodity_id": 1,
+        "observation_date": pd.Timestamp.today().normalize().date(),
+        "price_idr": 12000, "source_unit": "kg", "source_system": "PIHPS",
+    }]))
+    monkeypatch.setattr(pipeline.openmeteo, "fetch", lambda regions: pd.DataFrame())
+    monkeypatch.setattr(pipeline.nasa_power, "fetch", lambda regions: pd.DataFrame())
+    monkeypatch.setattr(pipeline.bmkg, "fetch", lambda regions: pd.DataFrame())
+    pipeline.run(use_seed=False, use_ai=False)
+
+    client = TestClient(api.app)
+    version = client.get("/api/version").json()
+    assert version["generated_at"] != "awal"
+    summary = client.get("/api/summary").json()
+    assert summary["observations"] == 1
+    assert summary["top"] == []

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 
@@ -142,11 +143,28 @@ def explain(context: dict, news: list[dict]) -> tuple[dict, str]:
     try:
         raw = _generate(prompt, EXPLAIN_SCHEMA, total_timeout=30)
         parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("Gemini explanation is not an object")
+        summary = parsed.get("summary_explanation_id")
+        action = parsed.get("recommended_action")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ValueError("Gemini explanation is missing summary")
+        if not isinstance(action, str) or not action.strip():
+            raise ValueError("Gemini explanation is missing recommended_action")
+        confidence = float(parsed.get("confidence_score", 0))
+        if not math.isfinite(confidence):
+            raise ValueError("Gemini confidence is not finite")
         category = str(parsed.get("root_cause_category", "")).strip().upper()
         if category not in ALLOWED_CATEGORIES:
-            parsed["root_cause_category"] = "TIDAK_DIKETAHUI"
-        return parsed, "gemini"
-    except (requests.RequestException, RuntimeError, ValueError, KeyError, IndexError) as exc:
+            category = "TIDAK_DIKETAHUI"
+        return {
+            "root_cause_category": category,
+            "confidence_score": confidence,
+            "summary_explanation_id": summary.strip(),
+            "recommended_action": action.strip(),
+        }, "gemini"
+    except (requests.RequestException, RuntimeError, ValueError, KeyError, IndexError,
+            TypeError, AttributeError) as exc:
         log.warning("Gemini explain fallback: %s", exc)
         return fallback_explanation(context, news), "rule-based-fallback"
 

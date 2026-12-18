@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 
 import pandas as pd
 
@@ -186,8 +187,21 @@ def _explain_rows(pending: pd.DataFrame, use_ai: bool) -> list[dict]:
     return events
 
 
+def _safe_confidence(value) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
 def _store_events(con, events: list[dict]) -> int:
     for event in events:
+        explanation = event.get("explanation") or {}
+        news_links = [
+            str(item["link"]) for item in (event.get("news") or [])
+            if isinstance(item, dict) and item.get("link")
+        ]
         con.execute(
             "INSERT INTO gold.fact_anomaly_events (event_id, observation_date, "
             "regency_bps_code, commodity_id, z_score, wow_pct, root_cause_category, "
@@ -207,11 +221,11 @@ def _store_events(con, events: list[dict]) -> int:
                 event["commodity_id"],
                 event["z_score"],
                 event["wow_pct"],
-                event["explanation"].get("root_cause_category", "TIDAK_DIKETAHUI"),
-                float(event["explanation"].get("confidence_score", 0)),
-                event["explanation"].get("summary_explanation_id", ""),
-                event["explanation"].get("recommended_action", ""),
-                json.dumps([item["link"] for item in event["news"]]),
+                str(explanation.get("root_cause_category") or "TIDAK_DIKETAHUI"),
+                _safe_confidence(explanation.get("confidence_score", 0)),
+                str(explanation.get("summary_explanation_id") or ""),
+                str(explanation.get("recommended_action") or ""),
+                json.dumps(news_links),
                 event["provider"],
             ],
         )
@@ -221,7 +235,7 @@ def _store_events(con, events: list[dict]) -> int:
 def _sources(frame: pd.DataFrame) -> set[str]:
     if frame is None or frame.empty or "source_system" not in frame:
         return set()
-    return {source for source in frame["source_system"].dropna()}
+    return {source for source in frame["source_system"].dropna() if source != "SEED"}
 
 
 def _rows_for(frame: pd.DataFrame, source: str) -> pd.DataFrame:
@@ -240,7 +254,14 @@ def _record_runs(
         f = _rows_for(fetched, source)
         v = _rows_for(valid, source)
         latest = pd.to_datetime(v["observation_date"]).max().date() if not v.empty else None
-        status = "empty" if len(f) == 0 and len(v) == 0 else ("partial" if len(v) < len(f) else "ok")
+        if len(f) == 0 and len(v) == 0:
+            status = "empty"
+        elif len(v) == 0:
+            status = "gagal"
+        elif len(v) < len(f):
+            status = "partial"
+        else:
+            status = "ok"
         con.execute(
             "INSERT INTO silver.ingest_run (run_at, domain, source_system, rows_fetched, "
             "rows_valid, latest_date, status) VALUES (?, ?, ?, ?, ?, ?, ?) "
@@ -329,6 +350,13 @@ def run(use_seed: bool = False, use_ai: bool = True) -> dict:
         con = db.connect()
         try:
             db.init_schema(con)
+            if use_seed and con.execute(
+                "SELECT (SELECT count(*) FROM silver.silver_food_prices WHERE source_system IS DISTINCT FROM 'SEED') "
+                "+ (SELECT count(*) FROM silver.silver_weather_daily WHERE source_system IS DISTINCT FROM 'SEED')"
+            ).fetchone()[0]:
+                raise RuntimeError(
+                    "Mode seed menolak menimpa data live. Pakai NUSAPULSE_DB terpisah untuk demo."
+                )
             load_reference_data(con, regions, catalog, aliases)
             if not source_checked.empty:
                 db.upsert(con, "silver.weather_source_observations", source_checked,
